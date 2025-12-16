@@ -1,0 +1,967 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bad Debt Executive Summary Viewer</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f0f2f5; padding: 20px; }
+        .container { max-width: 1400px; margin: 0 auto; }
+        
+        /* Header */
+        .header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); margin-bottom: 20px; }
+        .header h1 { font-size: 28px; margin-bottom: 10px; }
+        
+        /* Filters */
+        .filters { background: white; padding: 25px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; }
+        .filter-group { display: flex; flex-direction: column; }
+        .filter-group label { font-weight: 600; margin-bottom: 5px; color: #495057; font-size: 14px; }
+        .filter-group select { padding: 10px; border: 1px solid #ced4da; border-radius: 6px; font-size: 14px; background: white; cursor: pointer; }
+        .filter-group select:focus { outline: none; border-color: #667eea; box-shadow: 0 0 0 3px rgba(102,126,234,0.1); }
+        .btn-refresh { background: #667eea; color: white; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 600; }
+        .btn-refresh:hover { background: #5568d3; }
+        
+        /* Content */
+        .content { background: white; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); padding: 30px; }
+        .loading { text-align: center; padding: 60px; color: #6c757d; }
+        .error { background: #f8d7da; color: #721c24; padding: 20px; border-radius: 8px; margin: 20px; }
+        
+        /* Report Styling */
+        .report-header { background: linear-gradient(135deg, #7c5cdb 0%, #9b7fd9 100%); color: white; padding: 40px; border-radius: 16px; text-align: center; margin-bottom: 20px; }
+        .report-header h1 { font-size: 36px; margin-bottom: 15px; }
+        .report-header .week-info { font-size: 24px; opacity: 0.95; }
+        
+        /* Section Cards */
+        .section-card { background: white; border-radius: 16px; padding: 30px; margin-bottom: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); color: #2c3e50; }
+        .section-card.green { background: linear-gradient(135deg, #4caf50 0%, #66bb6a 100%); color: white; }
+        .section-card.blue { background: linear-gradient(135deg, #2196F3 0%, #42a5f5 100%); color: white; }
+        .section-card.purple { background: linear-gradient(135deg, #9c27b0 0%, #ba68c8 100%); color: white; }
+        .section-card h2 { font-size: 28px; margin-bottom: 20px; display: flex; align-items: center; gap: 10px; }
+        
+        /* White card specific styles */
+        .section-card:not(.green):not(.blue):not(.purple) .info-box { background: #f8f9fa; border-left: 4px solid #667eea; }
+        .section-card:not(.green):not(.blue):not(.purple) .insight-box { background: #e7f3ff; border-left: 4px solid #2196F3; }
+        
+        /* Metric Cards Grid */
+        .metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px; margin: 20px 0; }
+        .metric-card { background: rgba(255,255,255,0.2); backdrop-filter: blur(10px); padding: 25px; border-radius: 12px; }
+        .metric-card h4 { font-size: 14px; opacity: 0.9; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.5px; }
+        .metric-card .value { font-size: 32px; font-weight: bold; }
+        
+        /* Change Cards */
+        .change-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; margin: 20px 0; }
+        .change-card { background: rgba(255,255,255,0.15); backdrop-filter: blur(10px); padding: 25px; border-radius: 12px; }
+        .change-card h4 { font-size: 16px; margin-bottom: 15px; display: flex; align-items: center; gap: 8px; }
+        .change-card .value { font-size: 28px; font-weight: bold; margin-bottom: 8px; }
+        .change-card .percent { font-size: 18px; opacity: 0.9; }
+        
+        /* Tables */
+        table { width: 100%; border-collapse: collapse; margin: 20px 0; background: white; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+        table thead { background: #2c3e50; color: white; }
+        table th { padding: 15px; text-align: center; font-weight: 600; font-size: 14px; color: white; }
+        table td { padding: 12px 15px; border-bottom: 1px solid #e0e0e0; color: #2c3e50; background: white; text-align: left; }
+        table tbody tr:hover { background: #f5f5f5; }
+        
+        /* Info Box */
+        .info-box { background: rgba(255,255,255,0.25); backdrop-filter: blur(10px); padding: 20px; border-radius: 0 0 12px 12px; margin: 0 0 15px 0; }
+        .info-box p { margin: 8px 0; font-size: 15px; }
+        
+        /* Status indicators */
+        .status-green { color: #4caf50; font-weight: bold; }
+        .status-yellow { color: #ff9800; font-weight: bold; }
+        .status-red { color: #f44336; font-weight: bold; }
+        
+        /* Insight boxes */
+        .insight-box { background: rgba(255,255,255,0.15); border-left: 4px solid rgba(255,255,255,0.5); padding: 15px 20px; margin: 15px 0; border-radius: 6px; }
+        
+        /* Text styling */
+        .section-card p { line-height: 1.8; margin: 10px 0; }
+        .section-card strong { font-weight: 600; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📊 Bad Debt Executive Summary Viewer</h1>
+            <p>Interactive dashboard for analyzing bad debt metrics across regions and categories</p>
+        </div>
+        
+        <div class="filters">
+            <div class="filter-group">
+                <label for="weekFilter">Week</label>
+                <select id="weekFilter">
+                    <option value="">Loading...</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <label for="yearFilter">Year</label>
+                <select id="yearFilter">
+                    <option value="">Loading...</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <label for="categoryFilter">Category</label>
+                <select id="categoryFilter">
+                    <option value="">All Categories</option>
+                    <option value="country">Countries</option>
+                    <option value="store_type">Store Types (EM/Established)</option>
+                    <option value="order_type">Order Types (Digital/Physical)</option>
+                    <option value="worldwide">Worldwide (WW)</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <label for="regionFilter">Region/Type</label>
+                <select id="regionFilter">
+                    <option value="">All Regions</option>
+                </select>
+            </div>
+            <div class="filter-group" style="align-self: flex-end;">
+                <button class="btn-refresh" onclick="loadReport()">Load Report</button>
+            </div>
+        </div>
+        
+        <div class="content">
+            <div id="reportContent" class="loading">
+                Select filters and click "Load Report" to view the executive summary
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const BASE_PATH = '/home/badrip/PRAmate_CB_insights';
+        let availableFiles = [];
+        
+        // Parse filename to extract metadata
+        function parseFilename(filename) {
+            const match = filename.match(/^(.+?)_week_(\d+)_(\d+)\.md$/);
+            if (!match) return null;
+            
+            const [, prefix, week, year] = match;
+            let category, region;
+            
+            if (prefix === 'ww') {
+                category = 'worldwide';
+                region = 'WW';
+            } else if (prefix === 'ww_digital') {
+                category = 'order_type';
+                region = 'Digital';
+            } else if (prefix === 'ww_physical') {
+                category = 'order_type';
+                region = 'Physical';
+            } else if (prefix === 'EM_store_type') {
+                category = 'store_type';
+                region = 'EM';
+            } else if (prefix === 'Established_store_type') {
+                category = 'store_type';
+                region = 'Established';
+            } else if (prefix.startsWith('store_type_')) {
+                category = 'store_type';
+                region = prefix.replace('store_type_', '');
+            } else if (prefix.startsWith('country_')) {
+                category = 'country';
+                region = prefix.replace('country_', '').toUpperCase();
+            } else {
+                category = 'country';
+                region = prefix.toUpperCase();
+            }
+            
+            return { filename, prefix, week, year, category, region };
+        }
+        
+        // Initialize filters
+        async function initializeFilters() {
+            try {
+                const response = await fetch('/api/list-files');
+                const files = await response.json();
+                availableFiles = files.map(parseFilename).filter(f => f !== null);
+                
+                // Populate week filter
+                const weeks = [...new Set(availableFiles.map(f => f.week))].sort((a, b) => b - a);
+                const weekSelect = document.getElementById('weekFilter');
+                weekSelect.innerHTML = weeks.map(w => `<option value="${w}">Week ${w}</option>`).join('');
+                
+                // Populate year filter
+                const years = [...new Set(availableFiles.map(f => f.year))].sort((a, b) => b - a);
+                const yearSelect = document.getElementById('yearFilter');
+                yearSelect.innerHTML = years.map(y => `<option value="${y}">${y}</option>`).join('');
+                
+                // Set up category change listener
+                document.getElementById('categoryFilter').addEventListener('change', updateRegionFilter);
+                document.getElementById('weekFilter').addEventListener('change', updateRegionFilter);
+                document.getElementById('yearFilter').addEventListener('change', updateRegionFilter);
+                
+                updateRegionFilter();
+            } catch (error) {
+                console.error('Error initializing filters:', error);
+                document.getElementById('reportContent').innerHTML = 
+                    '<div class="error">Error loading file list. Please ensure the API is running.</div>';
+            }
+        }
+        
+        // Update region filter based on selected category
+        function updateRegionFilter() {
+            const week = document.getElementById('weekFilter').value;
+            const year = document.getElementById('yearFilter').value;
+            const category = document.getElementById('categoryFilter').value;
+            
+            let filtered = availableFiles;
+            if (week) filtered = filtered.filter(f => f.week === week);
+            if (year) filtered = filtered.filter(f => f.year === year);
+            if (category) filtered = filtered.filter(f => f.category === category);
+            
+            const regions = [...new Set(filtered.map(f => f.region))].sort();
+            const regionSelect = document.getElementById('regionFilter');
+            
+            if (regions.length > 0) {
+                regionSelect.innerHTML = '<option value="">Select Region/Type</option>' + 
+                    regions.map(r => `<option value="${r}">${r}</option>`).join('');
+                regionSelect.disabled = false;
+            } else {
+                regionSelect.innerHTML = '<option value="">No regions available</option>';
+                regionSelect.disabled = true;
+            }
+        }
+        
+        // Load and display report
+        async function loadReport() {
+            const week = document.getElementById('weekFilter').value;
+            const year = document.getElementById('yearFilter').value;
+            const category = document.getElementById('categoryFilter').value;
+            const region = document.getElementById('regionFilter').value;
+            
+            if (!week || !year) {
+                alert('Please select both week and year');
+                return;
+            }
+            
+            let filtered = availableFiles.filter(f => f.week === week && f.year === year);
+            if (category) filtered = filtered.filter(f => f.category === category);
+            if (region) filtered = filtered.filter(f => f.region === region);
+            
+            if (filtered.length === 0) {
+                document.getElementById('reportContent').innerHTML = 
+                    '<div class="error">No reports found matching the selected filters.</div>';
+                return;
+            }
+            
+            const file = filtered[0];
+            document.getElementById('reportContent').innerHTML = '<div class="loading">Loading report...</div>';
+            
+            try {
+                const response = await fetch(`/api/read-file?path=${encodeURIComponent(file.filename)}`);
+                const markdown = await response.text();
+                const html = renderMarkdown(markdown);
+                document.getElementById('reportContent').innerHTML = html;
+            } catch (error) {
+                console.error('Error loading report:', error);
+                document.getElementById('reportContent').innerHTML = 
+                    '<div class="error">Error loading report: ' + error.message + '</div>';
+            }
+        }
+        
+        // Simple markdown to HTML converter
+        function renderMarkdown(markdown) {
+            const lines = markdown.split('\n');
+            let sections = [];
+            let currentSection = null;
+            let sectionContent = '';
+            
+            // Extract title and week info
+            let title = '';
+            let weekInfo = '';
+            
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i];
+                
+                if (line.startsWith('# ') && !title) {
+                    title = line.substring(2).replace(/\*\*/g, '');
+                    continue;
+                }
+                if (line.includes('Week') && line.includes('2025') && !weekInfo) {
+                    weekInfo = line.replace(/\*\*/g, '');
+                    continue;
+                }
+                
+                // Section detection
+                if (line.startsWith('## ')) {
+                    if (currentSection) {
+                        sections.push({ title: currentSection, content: sectionContent });
+                    }
+                    currentSection = line.substring(3).trim();
+                    sectionContent = '';
+                    continue;
+                }
+                
+                if (currentSection) {
+                    sectionContent += line + '\n';
+                }
+            }
+            
+            if (currentSection) {
+                sections.push({ title: currentSection, content: sectionContent });
+            }
+            
+            // Extract Full Year Comparison from Section 14 and create new section
+            let section14Index = sections.findIndex(s => s.title.startsWith('14.'));
+            if (section14Index >= 0) {
+                let section14 = sections[section14Index];
+                if (section14.content.includes('**Full Year Comparison')) {
+                    const fullYearStart = section14.content.indexOf('**Full Year Comparison');
+                    const fullYearEnd = section14.content.indexOf('\n## ', fullYearStart);
+                    
+                    let fullYearContent = fullYearEnd > 0 
+                        ? section14.content.substring(fullYearStart, fullYearEnd)
+                        : section14.content.substring(fullYearStart);
+                    
+                    // Remove from section 14 (Final Verdict)
+                    section14.content = section14.content.substring(0, fullYearStart);
+                    
+                    // Rename section 14 to 15 (Final Verdict moves to top)
+                    section14.title = section14.title.replace('14.', '15.');
+                    
+                    // Insert new section 14 (YoY) right after section 13
+                    const section13Index = sections.findIndex(s => s.title.startsWith('13.'));
+                    const insertIndex = section13Index >= 0 ? section13Index + 1 : section14Index;
+                    sections.splice(insertIndex, 0, { title: '14. YEAR-OVER-YEAR ANALYSIS', content: fullYearContent });
+                }
+            }
+            
+let orderedSections = sections;
+            
+            // Render all sections
+            let html = '';
+            for (const section of orderedSections) {
+                html += renderSection(section.title, section.content);
+            }
+            
+            return `
+                <div class="report-header">
+                    <h1>📊 ${title}</h1>
+                    <div class="week-info">${weekInfo}</div>
+                </div>
+                ${html}
+            `;
+        }
+        
+        function renderSection(title, content) {
+            const sectionNum = title.match(/^(\d+)\./)?.[1] || '';
+            let cardClass = '';
+            
+            if (sectionNum === '1') cardClass = 'green';
+            else if (parseInt(sectionNum) >= 2 && parseInt(sectionNum) <= 14) cardClass = 'blue';
+            
+            // Grey gradient for section 15 (Final Verdict moved to top)
+            if (sectionNum === '15') {
+                return `
+                    <div style="background: linear-gradient(135deg, #e8eaf6 0%, #c5cae9 100%); color: #2c3e50; border-radius: 16px; padding: 30px; margin-bottom: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);">
+                        <h2 style="font-size: 28px; margin-bottom: 20px; color: #2c3e50;">${title}</h2>
+                        <div style="text-align: justify;">${renderGenericContent(content)}</div>
+                    </div>
+                `;
+            }
+            
+            // Compact layout for appendix sections (16, 17, 18)
+            if (sectionNum === '15' || sectionNum === '16' || sectionNum === '17') {
+                return `
+                    <div style="background: #f8f9fa; border-radius: 12px; padding: 20px; margin-bottom: 15px; box-shadow: 0 2px 6px rgba(0,0,0,0.05); font-size: 13px;">
+                        <h3 style="font-size: 16px; color: #6c757d; margin-bottom: 10px;">${title}</h3>
+                        <div style="color: #6c757d;">${renderCompactContent(content)}</div>
+                    </div>
+                `;
+            }
+            
+            let renderedContent = '';
+            
+            // Special handling for Overview Metrics (Section 1)
+            if (title.includes('OVERVIEW METRICS')) {
+                renderedContent = renderOverviewMetrics(content);
+            }
+            // Special handling for What Changed (Section 2)
+            else if (title.includes('WHAT CHANGED')) {
+                renderedContent = renderWhatChanged(content);
+            }
+            // Special handling for Year-Over-Year (Section 14)
+            else if (title.includes('YEAR-OVER-YEAR')) {
+                renderedContent = renderYearOverYear(content);
+            }
+            // Special handling for Advanced Statistical Analysis (Section 12.5)
+            else if (title.includes('ADVANCED STATISTICAL')) {
+                renderedContent = renderAdvancedStatistical(content);
+            }
+            else {
+                renderedContent = renderGenericContent(content);
+            }
+            
+            return `
+                <div class="section-card ${cardClass}">
+                    <h2>${title}</h2>
+                    ${renderedContent}
+                </div>
+            `;
+        }
+        
+        function renderCompactContent(content) {
+            const lines = content.split('\n');
+            let subsections = [];
+            let currentSubsection = null;
+            
+            for (const line of lines) {
+                if (line.startsWith('### ')) {
+                    if (currentSubsection) {
+                        subsections.push(currentSubsection);
+                    }
+                    currentSubsection = {
+                        title: line.substring(4).trim(),
+                        content: []
+                    };
+                } else if (currentSubsection && line.trim()) {
+                    currentSubsection.content.push(line);
+                }
+            }
+            
+            if (currentSubsection) {
+                subsections.push(currentSubsection);
+            }
+            
+            // Render subsections in grid
+            let html = '<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 15px; margin: 10px 0;">';
+            
+            for (const subsection of subsections) {
+                html += `
+                    <div style="background: white; border-radius: 8px; padding: 15px; border-left: 3px solid #9e9e9e;">
+                        <h4 style="font-size: 14px; margin: 0 0 10px 0; font-weight: 600; color: #424242;">${subsection.title}</h4>
+                `;
+                
+                for (const line of subsection.content) {
+                    if (line.trim().startsWith('- ')) {
+                        html += `<p style="margin: 4px 0; padding-left: 15px; font-size: 12px;">${formatInline(line.trim().substring(2))}</p>`;
+                    } else if (line.trim()) {
+                        html += `<p style="margin: 4px 0; font-size: 12px;">${formatInline(line.trim())}</p>`;
+                    }
+                }
+                
+                html += '</div>';
+            }
+            
+            html += '</div>';
+            return html;
+        }
+        
+        function renderOverviewMetrics(content) {
+            return renderGenericContent(content);
+        }
+        
+        function renderWhatChanged(content) {
+            const lines = content.split('\n');
+            let changes = [];
+            
+            for (const line of lines) {
+                if (line.includes('**Bad Debt:**')) {
+                    const match = line.match(/\$([+-]?[\d,]+)\s*\(([+-]?[\d.]+%)\)/);
+                    if (match) changes.push({ icon: '💰', label: 'Bad Debt Change', value: '$' + match[1], percent: match[2] });
+                }
+                if (line.includes('**Business Volume')) {
+                    const match = line.match(/\$([+-]?[\d,]+)\s*\(([+-]?[\d.]+%)\)/);
+                    if (match) changes.push({ icon: '📊', label: 'Volume Change', value: '$' + match[1], percent: match[2] });
+                }
+                if (line.includes('**BPS:**')) {
+                    const match = line.match(/([+-]?[\d.]+)\s*bps/);
+                    if (match) changes.push({ icon: '📈', label: 'BPS Change', value: match[1] + ' bps', percent: '' });
+                }
+            }
+            
+            let html = '<div class="change-grid">';
+            for (const c of changes) {
+                html += `
+                    <div class="change-card">
+                        <h4>${c.icon} ${c.label}</h4>
+                        <div class="value">${c.value}</div>
+                        ${c.percent ? `<div class="percent">${c.percent}</div>` : ''}
+                    </div>
+                `;
+            }
+            html += '</div>';
+            html += renderGenericContent(content);
+            return html;
+        }
+        
+        function renderMaturityCurveSection(content) {
+            const lines = content.split('\n');
+            let recoveryLines = [];
+            let maturityLines = [];
+            let insightLines = [];
+            let currentSection = null;
+            
+            for (const line of lines) {
+                if (line.includes('### Recovery Timeline Performance')) {
+                    currentSection = 'recovery';
+                    continue;
+                }
+                if (line.includes('### Maturity Curve Stages')) {
+                    currentSection = 'maturity';
+                    continue;
+                }
+                if (line.includes('**INSIGHT:')) {
+                    currentSection = 'insight';
+                    continue;
+                }
+                
+                if (currentSection === 'recovery' && line.trim().startsWith('- ')) {
+                    recoveryLines.push(line.trim().substring(2));
+                } else if (currentSection === 'maturity' && line.trim().startsWith('- ')) {
+                    maturityLines.push(line.trim().substring(2));
+                } else if (currentSection === 'insight' && line.trim() && !line.startsWith('#')) {
+                    insightLines.push(line.trim());
+                }
+            }
+            
+            let html = '<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 20px; margin: 20px 0;">';
+            
+            // Recovery Timeline card
+            html += `
+                <div style="background: #f8f9fa; border-radius: 12px; padding: 20px; border-left: 4px solid #667eea;">
+                    <h4 style="font-size: 16px; margin-bottom: 15px; color: #667eea;">Recovery Timeline Performance</h4>
+            `;
+            for (const line of recoveryLines) {
+                html += `<p style="margin: 8px 0; color: #2c3e50;">${formatInline(line)}</p>`;
+            }
+            html += '</div>';
+            
+            // Maturity Curve card
+            html += `
+                <div style="background: #f8f9fa; border-radius: 12px; padding: 20px; border-left: 4px solid #667eea;">
+                    <h4 style="font-size: 16px; margin-bottom: 15px; color: #667eea;">Maturity Curve Stages</h4>
+            `;
+            for (const line of maturityLines) {
+                html += `<p style="margin: 8px 0; color: #2c3e50;">${formatInline(line)}</p>`;
+            }
+            html += '</div>';
+            
+            html += '</div>';
+            
+            // Render insight
+            if (insightLines.length > 0) {
+                html += '<div class="insight-box"><strong>💡 INSIGHT: What This Means:</strong><br>';
+                for (const line of insightLines) {
+                    html += `${formatInline(line)}<br>`;
+                }
+                html += '</div>';
+            }
+            
+            return html;
+        }
+        
+        function renderYearOverYear(content) {
+            const lines = content.split('\n');
+            let html = '';
+            let totals = [];
+            let inTable = false;
+            
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i];
+                
+                // Collect totals and verdict
+                if (line.includes('2024 Total:') || line.includes('2025 Total:') || 
+                    line.includes('YoY Change:') || line.includes('VERDICT:')) {
+                    totals.push(line.replace(/^-\s*/, '').trim());
+                }
+                
+                // Stop collecting when we hit Monthly Breakdown
+                if (line.includes('Monthly Breakdown')) {
+                    break;
+                }
+            }
+            
+            // Render totals in info box
+            if (totals.length > 0) {
+                html += '<div class="info-box">';
+                for (const total of totals) {
+                    html += `<p style="font-size: 16px; margin: 10px 0;">${formatInline(total)}</p>`;
+                }
+                html += '</div>';
+            }
+            
+            // Render the rest (table)
+            const tableStart = content.indexOf('**Monthly Breakdown:**');
+            if (tableStart >= 0) {
+                html += '<h3 style="font-size: 18px; margin: 20px 0 15px;">Monthly Breakdown</h3>';
+                html += renderGenericContentHelper(content.substring(tableStart));
+            }
+            
+            return html;
+        }
+        
+        function renderAdvancedStatistical(content) {
+            const lines = content.split('\n');
+            let html = '';
+            let grangerTests = [];
+            let currentTest = null;
+            
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i];
+                
+                if (line.includes('Granger Causality Test')) {
+                    continue;
+                }
+                
+                if (line.match(/\*\*\s*\d+-Week Lag Test:/)) {
+                    if (currentTest) grangerTests.push(currentTest);
+                    currentTest = { title: line.replace(/\*/g, '').trim(), lines: [] };
+                } else if (currentTest && line.trim() && !line.includes('**Interpretation:**')) {
+                    currentTest.lines.push(line);
+                } else if (line.includes('**Interpretation:**')) {
+                    if (currentTest) grangerTests.push(currentTest);
+                    currentTest = null;
+                }
+            }
+            
+            // Render non-Granger content first
+            const beforeGranger = content.substring(0, content.indexOf('### Granger Causality Test'));
+            html += renderGenericContentHelper(beforeGranger);
+            
+            // Render Granger tests side-by-side
+            if (grangerTests.length > 0) {
+                html += '<h3 style="font-size: 18px; margin: 20px 0 15px; opacity: 0.95;">Granger Causality Test</h3>';
+                html += '<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 20px; margin: 20px 0;">';
+                
+                for (const test of grangerTests) {
+                    html += '<div style="background: #f8f9fa; border-radius: 12px; padding: 20px; border-left: 4px solid #667eea;">';
+                    html += `<h4 style="font-size: 16px; margin-bottom: 15px; color: #667eea;">${test.title}</h4>`;
+                    for (const line of test.lines) {
+                        html += `<p style="margin: 8px 0; color: #2c3e50;">${formatInline(line.trim())}</p>`;
+                    }
+                    html += '</div>';
+                }
+                
+                html += '</div>';
+            }
+            
+            // Render interpretation with custom styling
+            const interpretationIndex = content.indexOf('**Interpretation:**');
+            if (interpretationIndex !== -1) {
+                const interpretationContent = content.substring(interpretationIndex);
+                const lines = interpretationContent.split('\n');
+                
+                html += '<div style="background: #f8f9fa; border-radius: 12px; padding: 20px; border-left: 4px solid #667eea; margin: 20px 0;">';
+                html += '<h4 style="font-size: 16px; margin-bottom: 15px; color: #667eea;">Trend Interpretation</h4>';
+                
+                for (let i = 1; i < lines.length; i++) {
+                    const line = lines[i].trim();
+                    if (line && !line.startsWith('#') && !line.startsWith('**')) {
+                        html += `<p style="margin: 8px 0; color: #2c3e50;">${formatInline(line)}</p>`;
+                    } else if (line.startsWith('#') || line.startsWith('**')) {
+                        break;
+                    }
+                }
+                html += '</div>';
+            }
+            
+            return html;
+        }
+        
+        function renderGenericContentHelper(content) {
+            // Special handling for Section 11 - render side by side
+            if (content.includes('Recovery Timeline Performance') && content.includes('Maturity Curve Stages')) {
+                return renderMaturityCurveSection(content);
+            }
+            
+            let html = '';
+            const lines = content.split('\n');
+            let inTable = false;
+            let tableRows = [];
+            let inInfoSection = false;
+            let infoLines = [];
+            let inPathSection = false;
+            let pathSections = [];
+            let currentPathSection = null;
+            
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i];
+                
+                // Detect path sections (Top 3 Paths - No MO / With MO)
+                if (line.includes('### Top 3 Paths')) {
+                    if (currentPathSection) {
+                        pathSections.push(currentPathSection);
+                    }
+                    currentPathSection = {
+                        title: line.substring(4).trim(),
+                        items: []
+                    };
+                    inPathSection = true;
+                    continue;
+                }
+                
+                // Collect path items
+                if (inPathSection && line.trim().match(/^\d+\.\s+/)) {
+                    const content = line.trim().replace(/^\d+\.\s+/, '');
+                    const nextLine = lines[i + 1];
+                    let details = '';
+                    if (nextLine && nextLine.match(/^\s{2,}/)) {
+                        details = nextLine.trim();
+                        i++; // Skip next line
+                    }
+                    currentPathSection.items.push({ path: content, details });
+                    continue;
+                }
+                
+                // End path section when we hit a new header or table
+                if (inPathSection && (line.startsWith('##') || (line.includes('|') && line.trim().startsWith('|')))) {
+                    if (currentPathSection) {
+                        pathSections.push(currentPathSection);
+                        currentPathSection = null;
+                    }
+                    inPathSection = false;
+                    
+                    // Render path sections side by side
+                    if (pathSections.length > 0) {
+                        html += '<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 20px; margin: 20px 0;">';
+                        for (const section of pathSections) {
+                            html += `
+                                <div style="background: #f8f9fa; border-radius: 12px; padding: 20px; border-left: 4px solid #667eea;">
+                                    <h4 style="font-size: 16px; margin-bottom: 15px; color: #667eea;">${section.title}</h4>
+                            `;
+                            for (let j = 0; j < section.items.length; j++) {
+                                const item = section.items[j];
+                                html += `
+                                    <div style="margin-bottom: 15px; padding: 12px; background: white; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+                                        <div style="font-weight: 600; color: #2c3e50; margin-bottom: 5px;">${j + 1}. ${formatInline(item.path)}</div>
+                                        <div style="font-size: 13px; color: #6c757d; padding-left: 15px;">${formatInline(item.details)}</div>
+                                    </div>
+                                `;
+                            }
+                            html += '</div>';
+                        }
+                        html += '</div>';
+                        pathSections = [];
+                    }
+                }
+                
+                // Tables
+                if (line.includes('|') && line.trim().startsWith('|')) {
+                    if (inInfoSection) {
+                        html += '<div class="info-box">';
+                        for (const info of infoLines) {
+                            html += `<p>${formatInline(info)}</p>`;
+                        }
+                        html += '</div>';
+                        inInfoSection = false;
+                        infoLines = [];
+                    }
+                    
+                    if (!inTable) {
+                        inTable = true;
+                        tableRows = [];
+                    }
+                    if (!line.includes('---')) {
+                        tableRows.push(line);
+                    }
+                    continue;
+                } else if (inTable) {
+                    html += '<table><thead><tr>' + 
+                        tableRows[0].split('|').filter(c => c.trim()).map(c => `<th>${formatInline(c.trim())}</th>`).join('') + 
+                        '</tr></thead><tbody>';
+                    for (let j = 1; j < tableRows.length; j++) {
+                        const cells = tableRows[j].split('|').filter(c => c.trim());
+                        html += '<tr>';
+                        for (let k = 0; k < cells.length; k++) {
+                            let cell = cells[k].trim();
+                            if (k === 0) html += `<td style="font-weight:bold;">${formatInline(cell)}</td>`;
+                            else if (k >= 1 && k <= 6 && cell.includes('$')) {
+                                const num = parseFloat(cell.replace(/[$,]/g, ''));
+                                const fmt = !isNaN(num) ? (num >= 1000000 ? `$${(num/1000000).toFixed(1)}M` : `$${(num/1000).toFixed(0)}K`) : cell;
+                                html += `<td>${!isNaN(num) ? fmt : formatInline(cell)}</td>`;
+                            } else html += `<td>${formatInline(cell)}</td>`;
+                        }
+                        html += '</tr>';
+                    }
+                    html += '</tbody></table>';
+                    inTable = false;
+                    tableRows = [];
+                }
+                
+                if (line.includes('**Net Bad Debt:**') || line.includes('**Business Volume') || 
+                    line.includes('**BPS:**') || line.includes('**Recovery:**')) continue;
+                
+                if (line.trim() === '==================================================') {
+                    if (inInfoSection) {
+                        html += '<div class="info-box">';
+                        for (const info of infoLines) {
+                            html += `<p>${formatInline(info)}</p>`;
+                        }
+                        html += '</div>';
+                        inInfoSection = false;
+                        infoLines = [];
+                    }
+                    html += '<hr style="border: 2px solid rgba(0,0,0,0.1); margin: 20px 0;">';
+                    continue;
+                }
+                
+                if (line.startsWith('### ') && !line.includes('Top 3 Paths')) {
+                    if (inInfoSection) {
+                        html += '<div class="info-box">';
+                        for (const info of infoLines) {
+                            html += `<p>${formatInline(info)}</p>`;
+                        }
+                        html += '</div>';
+                        inInfoSection = false;
+                        infoLines = [];
+                    }
+                    
+                    // Check if this is a subsection that should be in a card (Recovery Timeline or Maturity Curve Stages)
+                    const headerText = line.substring(4).trim();
+                    if (headerText.includes('Recovery Timeline Performance') || headerText.includes('Maturity Curve Stages')) {
+                        // Don't render header yet, will be part of card
+                        inInfoSection = true;
+                        infoLines = [];
+                        // Store header for card title
+                        html += `<div style="display: inline-block; width: 100%;" data-card-title="${headerText}">`;
+                    } else {
+                        html += `<h3 style="font-size: 18px; margin: 20px 0 10px; opacity: 0.95;">${formatInline(headerText)}</h3>`;
+                        inInfoSection = true;
+                    }
+                }
+                else if (line.trim().match(/^\d+\.\s+/) && !inPathSection) {
+                    if (inInfoSection) {
+                        html += '<div class="info-box">';
+                        for (const info of infoLines) {
+                            html += `<p>${formatInline(info)}</p>`;
+                        }
+                        html += '</div>';
+                        inInfoSection = false;
+                        infoLines = [];
+                    }
+                    const content = line.trim().replace(/^\d+\.\s+/, '');
+                    html += `<div style="margin: 10px 0; padding: 15px; background: #f8f9fa; border-left: 3px solid #667eea; border-radius: 6px;">${formatInline(content)}</div>`;
+                }
+                else if (line.match(/^\s{2,}/) && line.trim() && !inPathSection) {
+                    html += `<div style="margin: 5px 0 5px 40px; padding: 8px; background: #f8f9fa; border-radius: 4px; font-size: 14px;">${formatInline(line.trim())}</div>`;
+                }
+                else if (line.includes('**Interpretation:**')) {
+                    if (inInfoSection) {
+                        html += '<div class="info-box">';
+                        for (const info of infoLines) {
+                            html += `<p>${formatInline(info)}</p>`;
+                        }
+                        html += '</div>';
+                        inInfoSection = false;
+                        infoLines = [];
+                    }
+                    
+                    // Start interpretation box with Recovery Timeline styling
+                    html += '<div style="background: #f8f9fa; border-radius: 12px; padding: 20px; border-left: 4px solid #667eea; margin: 20px 0;">';
+                    html += '<h4 style="font-size: 16px; margin-bottom: 15px; color: #667eea;">Trend Interpretation</h4>';
+                    
+                    // Collect interpretation content
+                    let j = i + 1;
+                    while (j < lines.length && lines[j].trim() && !lines[j].startsWith('#') && !lines[j].startsWith('**')) {
+                        html += `<p style="margin: 8px 0; color: #2c3e50;">${formatInline(lines[j].trim())}</p>`;
+                        j++;
+                    }
+                    html += '</div>';
+                    i = j - 1; // Skip processed lines
+                }
+                else if (line.includes('**INSIGHT:')) {
+                    if (inInfoSection) {
+                        html += '<div class="info-box">';
+                        for (const info of infoLines) {
+                            html += `<p>${formatInline(info)}</p>`;
+                        }
+                        html += '</div>';
+                        inInfoSection = false;
+                        infoLines = [];
+                    }
+                    
+                    // Extract insight text (may be on same line or next lines)
+                    let insightText = line.substring(line.indexOf('**INSIGHT:'));
+                    insightText = insightText.replace(/\*\*INSIGHT:[^:]*:\*\*\s*/, '').trim();
+                    
+                    // Collect additional lines if insight continues
+                    let j = i + 1;
+                    while (j < lines.length && lines[j].trim() && !lines[j].startsWith('#') && !lines[j].startsWith('**') && !lines[j].includes('|')) {
+                        insightText += ' ' + lines[j].trim();
+                        j++;
+                    }
+                    
+                    if (insightText) {
+                        html += `<div class="insight-box"><strong>💡 INSIGHT: What This Means:</strong> ${formatInline(insightText)}</div>`;
+                    }
+                }
+                else if (line.trim().startsWith('- ')) {
+                    const content = line.trim().substring(2);
+                    if (inInfoSection) {
+                        infoLines.push(content);
+                    } else {
+                        html += `<p style="margin: 8px 0; padding-left: 20px;">${formatInline(content)}</p>`;
+                    }
+                }
+                else if (line.trim() && !line.startsWith('#') && !inPathSection) {
+                    if (inInfoSection && !line.includes('|')) {
+                        infoLines.push(line);
+                    } else {
+                        html += `<p style="margin: 8px 0;">${formatInline(line)}</p>`;
+                    }
+                }
+            }
+            
+            if (currentPathSection) {
+                pathSections.push(currentPathSection);
+            }
+            
+            if (pathSections.length > 0) {
+                html += '<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 20px; margin: 20px 0;">';
+                for (const section of pathSections) {
+                    html += `
+                        <div style="background: #f8f9fa; border-radius: 12px; padding: 20px; border-left: 4px solid #667eea;">
+                            <h4 style="font-size: 16px; margin-bottom: 15px; color: #667eea;">${section.title}</h4>
+                    `;
+                    for (let j = 0; j < section.items.length; j++) {
+                        const item = section.items[j];
+                        html += `
+                            <div style="margin-bottom: 15px; padding: 12px; background: white; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+                                <div style="font-weight: 600; color: #2c3e50; margin-bottom: 5px;">${j + 1}. ${formatInline(item.path)}</div>
+                                <div style="font-size: 13px; color: #6c757d; padding-left: 15px;">${formatInline(item.details)}</div>
+                            </div>
+                        `;
+                    }
+                    html += '</div>';
+                }
+                html += '</div>';
+            }
+            
+            if (inInfoSection && infoLines.length > 0) {
+                html += '<div class="info-box">';
+                for (const info of infoLines) {
+                    html += `<p>${formatInline(info)}</p>`;
+                }
+                html += '</div>';
+            }
+            
+            return html;
+        }
+        
+        function renderGenericContent(content) {
+            // Special handling for Section 11 - render side by side
+            if (content.includes('Recovery Timeline Performance') && content.includes('Maturity Curve Stages')) {
+                return renderMaturityCurveSection(content);
+            }
+            
+            return renderGenericContentHelper(content);
+        }
+        
+        function formatInline(text) {
+            return text
+                .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+                .replace(/🟢/g, '<span class="status-green">🟢</span>')
+                .replace(/🟡/g, '<span class="status-yellow">🟡</span>')
+                .replace(/🔴/g, '<span class="status-red">🔴</span>')
+                .replace(/\$([0-9,]+)/g, '<strong>$$$1</strong>')
+                .replace(/(\d+\.\d+%)/g, '<strong>$1</strong>')
+                .replace(/(-\d+\.\d+%)/g, '<strong>$1</strong>');
+        }
+        
+        // Initialize on page load
+        initializeFilters();
+    </script>
+</body>
+</html>
